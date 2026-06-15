@@ -1,0 +1,139 @@
+#include "lorawan.h"
+#include "config.h"
+#include "secrets.h"
+
+#include <SPI.h>
+#include <cstdio>
+
+#include <lmic.h>
+#include <hal/hal.h>
+#include <arduino_lmic_hal_boards.h>
+
+void os_getArtEui(u1_t* buf) { memcpy_P(buf, JOIN_EUI, 8); }
+void os_getDevEui(u1_t* buf) { memcpy_P(buf, DEV_EUI, 8); }
+void os_getDevKey(u1_t* buf) { memcpy_P(buf, APP_KEY, 16); }
+
+namespace {
+volatile bool g_joined = false;
+volatile bool g_joinFailed = false;
+volatile bool g_txComplete = false;
+
+static const uint8_t kMaxPayload = MAX_FRAME_LEN;
+}  // namespace
+
+void onEvent(ev_t ev) {
+    switch (ev) {
+        case EV_JOINING:
+            Serial.println(F("[lorawan] joining..."));
+            break;
+        case EV_JOINED:
+            g_joined = true;
+            g_joinFailed = false;
+            Serial.println(F("[lorawan] joined"));
+            LMIC_setLinkCheckMode(0);
+            break;
+        case EV_JOIN_FAILED:
+            g_joinFailed = true;
+            Serial.println(F("[lorawan] join failed — check secrets.h byte order"));
+            break;
+        case EV_TXSTART:
+            Serial.println(F("[lorawan] TX start"));
+            break;
+        case EV_TXCOMPLETE:
+            g_txComplete = true;
+            Serial.println(F("[lorawan] TX complete"));
+            break;
+        case EV_RXCOMPLETE:
+            Serial.println(F("[lorawan] RX complete"));
+            break;
+        case EV_LINK_DEAD:
+            Serial.println(F("[lorawan] link dead"));
+            break;
+        case EV_LINK_ALIVE:
+            Serial.println(F("[lorawan] link alive"));
+            break;
+        default:
+            break;
+    }
+}
+
+namespace lorawan {
+
+static void buildPayload(const TurbidityReading& reading, float batteryVoltage,
+                         uint8_t* buf, uint8_t* lenOut) {
+    int len = snprintf(reinterpret_cast<char*>(buf), kMaxPayload,
+                       "%s,%u,%u,%.2f", DEVICE_ID, reading.average,
+                       reading.clarityPct, batteryVoltage);
+    if (len < 0) {
+        len = 0;
+    }
+    if (len > kMaxPayload) {
+        len = kMaxPayload;
+    }
+    *lenOut = static_cast<uint8_t>(len);
+}
+
+void begin() {
+    SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_SS);
+
+    if (!os_init_ex((const void*)Arduino_LMIC::GetPinmap_ThisBoard())) {
+        Serial.println(F("[lorawan] HAL init failed"));
+        return;
+    }
+
+    LMIC_reset();
+
+    LMIC_setAdrMode(0);
+    LMIC_setDrTxpow(DR_SF9, LORA_TX_POWER_DBM);
+
+    g_joined = false;
+    g_joinFailed = false;
+    g_txComplete = false;
+
+    LMIC_startJoining();
+}
+
+void poll() { os_runloop_once(); }
+
+bool isJoined() { return g_joined; }
+
+bool isJoining() { return !g_joined && !g_joinFailed; }
+
+bool queueReading(const TurbidityReading& reading, float batteryVoltage) {
+    if (!g_joined) {
+        return false;
+    }
+    if (LMIC.opmode & OP_TXRXPEND) {
+        return false;
+    }
+
+    uint8_t payload[kMaxPayload];
+    uint8_t len = 0;
+    buildPayload(reading, batteryVoltage, payload, &len);
+
+    g_txComplete = false;
+    const lmic_tx_error_t err = LMIC_setTxData2(1, payload, len, 0);
+    return err == LMIC_ERROR_SUCCESS;
+}
+
+bool waitForTxComplete(uint32_t timeoutMs) {
+    const uint32_t start = millis();
+    while (!g_txComplete && (millis() - start) < timeoutMs) {
+        poll();
+        delay(1);
+    }
+    return g_txComplete;
+}
+
+bool waitForJoin(uint32_t timeoutMs) {
+    const uint32_t start = millis();
+    while (!g_joined && !g_joinFailed && (millis() - start) < timeoutMs) {
+        poll();
+        delay(1);
+    }
+    return g_joined;
+}
+
+void sleep() { LMIC_reset(); }
+
+}  // namespace lorawan

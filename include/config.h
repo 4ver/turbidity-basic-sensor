@@ -76,6 +76,16 @@ static const uint64_t SLEEP_MINUTES   = 15ULL;
 static const uint64_t US_PER_SECOND   = 1000000ULL;
 static const uint64_t SLEEP_DURATION_US = SLEEP_MINUTES * 60ULL * US_PER_SECOND;
 
+// --- Night-only uplink window (UTC) -----------------------------------------
+// Only production mode uses this gate. Once the node has learned real time via
+// LoRaWAN DeviceTimeReq, it will only measure/uplink inside this UTC window.
+// If time is still unknown (first boot / after a reset), the node is allowed one
+// bootstrap uplink so it can learn the clock from the network.
+static const bool    NIGHT_ONLY_UPLINKS      = true;
+static const uint8_t NIGHT_WINDOW_START_UTC  = 21;  // inclusive
+static const uint8_t NIGHT_WINDOW_END_UTC    = 5;   // exclusive; may wrap midnight
+static const uint8_t NETWORK_TIME_RESYNC_HOURS = 24;  // refresh clock this often
+
 // --- Test mode (continuous bench reporting) ---------------------------------
 #if TEST_MODE
 static const uint16_t TEST_REPORT_INTERVAL_MS = 2000;  // pause between cycles in loop()

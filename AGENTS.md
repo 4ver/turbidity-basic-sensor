@@ -47,6 +47,11 @@ docs/lorawan-setup.md       # TTN registration + webhook integration
 
 5. **LoRaWAN needs a gateway** — Node does not reach the internet directly; TTN + HTTP integration forwards to webhooks.
 
+6. **Night-only uplinks use network time** — Production mode can learn UTC from
+   LoRaWAN `DeviceTimeReq/Ans` and keep an RTC-memory estimate across deep sleep.
+   If time is unknown after a reset, allow one bootstrap uplink so the node can
+   learn the clock before enforcing quiet hours.
+
 ## Build, upload, monitor
 
 ```bash
@@ -81,6 +86,7 @@ TTN can forward this to webhook.site via an HTTP integration (documented in `doc
 |------|-----------------|
 | TTN OTAA keys | `include/secrets.h` |
 | Sleep interval | `SLEEP_MINUTES` in `config.h` |
+| Night window | `NIGHT_ONLY_UPLINKS`, `NIGHT_WINDOW_*`, `NETWORK_TIME_RESYNC_HOURS` in `config.h` |
 | Test report interval | `TEST_REPORT_INTERVAL_MS` in `config.h` |
 | Turbidity sampling | `TURBIDITY_OVERSAMPLE_N`, `TURBIDITY_PLATEAU_PCT` in `config.h` |
 | TX power / data rate | `LORA_TX_POWER_DBM`, `LMIC_setDrTxpow` in `lorawan.cpp` |

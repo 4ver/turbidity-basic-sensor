@@ -134,12 +134,36 @@ static void diagLoop() {
 }
 #endif  // ADC_DIAG
 
+#if !TEST_MODE
+static bool isWithinNightWindow(uint32_t unixTime) {
+    if (!NIGHT_ONLY_UPLINKS || unixTime == 0) {
+        return true;
+    }
+    const uint8_t hourUtc = static_cast<uint8_t>((unixTime / 3600UL) % 24UL);
+    if (NIGHT_WINDOW_START_UTC < NIGHT_WINDOW_END_UTC) {
+        return hourUtc >= NIGHT_WINDOW_START_UTC && hourUtc < NIGHT_WINDOW_END_UTC;
+    }
+    return hourUtc >= NIGHT_WINDOW_START_UTC || hourUtc < NIGHT_WINDOW_END_UTC;
+}
+#endif
+
 static bool sendWithRetry(const TurbidityReading& reading, float vbat) {
     if (!lorawan::isJoined()) {
         Serial.println(lorawan::isJoining() ? F("[lorawan] waiting for join...")
                                             : F("[lorawan] not joined"));
         return false;
     }
+
+#if !TEST_MODE
+    const bool wantsTimeSync = lorawan::shouldResyncNetworkTime();
+    if (wantsTimeSync) {
+        if (lorawan::requestNetworkTime()) {
+            Serial.println(F("[time] requesting network time on next uplink"));
+        } else {
+            Serial.println(F("[time] network time request already pending"));
+        }
+    }
+#endif
 
     // One retry: a single missed uplink shouldn't cost us a whole cycle.
     for (uint8_t attempt = 1; attempt <= 2; ++attempt) {
@@ -232,7 +256,19 @@ void setup() {
         }
     }
 
-    runMeasurementCycle();
+    const uint32_t nowUnix = lorawan::currentUnixTime();
+    if (NIGHT_ONLY_UPLINKS && lorawan::hasNetworkTime() && !isWithinNightWindow(nowUnix)) {
+        const uint8_t hourUtc = static_cast<uint8_t>((nowUnix / 3600UL) % 24UL);
+        Serial.printf("[time] daytime quiet hours (UTC hour=%u), skipping uplink\n", hourUtc);
+        if (g_oledOk) {
+            display::sleep();
+        }
+    } else {
+        if (NIGHT_ONLY_UPLINKS && !lorawan::hasNetworkTime()) {
+            Serial.println(F("[time] UTC unknown, allowing bootstrap uplink"));
+        }
+        runMeasurementCycle();
+    }
 
     if (g_oledOk) {
         delay(2000);
@@ -240,6 +276,7 @@ void setup() {
 
     // Snapshot the session (incl. incremented frame counter) BEFORE sleep(),
     // which resets LMIC state.
+    lorawan::saveNetworkTimeForSleep();
     lorawan::saveSession();
     lorawan::sleep();
     display::sleep();

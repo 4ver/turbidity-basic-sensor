@@ -26,6 +26,23 @@ void poll();
 bool isJoined();
 bool isJoining();
 
+// Asynchronously request LoRaWAN network time (DeviceTimeReq piggybacked onto
+// the next uplink). Returns false if a request is already pending.
+bool requestNetworkTime();
+
+// Returns true once we have a usable UTC estimate from the network. The estimate
+// is persisted across deep sleep via RTC memory.
+bool hasNetworkTime();
+
+// Estimated Unix time (UTC seconds). Returns 0 if time is unknown.
+uint32_t currentUnixTime();
+
+// True if the saved clock should be refreshed from the network.
+bool shouldResyncNetworkTime();
+
+// Save the current clock estimate into RTC memory before sleeping.
+void saveNetworkTimeForSleep();
+
 // Queue an uplink on LoRaWAN port 1 (CSV payload). Returns false if not joined or radio busy.
 bool queueReading(const TurbidityReading& reading, float batteryVoltage);
 

@@ -7,7 +7,9 @@ LoRaWAN session is stashed in **RTC memory** (`RTC_DATA_ATTR`), which survives
 deep sleep, so wakes resume the session instead of re-joining. A true power
 cycle / reset clears RTC memory and forces a fresh OTAA join.
 
-**Production:** resume session (or OTAA join on first boot) → sample → LoRaWAN uplink → OLED → save session → deep sleep 15 min.
+**Production:** resume session (or OTAA join on first boot) → learn/restore UTC via
+LoRaWAN DeviceTimeReq → only sample/uplink inside the configured UTC night window
+→ save session + time → deep sleep 15 min.
 
 **Test mode** (`ttgo-lora32-v21-test`): join once in background, then `loop()` polls LMIC and uplinks every 2 s.
 
@@ -29,7 +31,7 @@ Implementation: `src/main.cpp`, `src/lorawan.cpp`
 | `config` | `include/config.h` | Pins, sleep timing, device ID |
 | `secrets` | `include/secrets.h` | TTN JoinEUI, DevEUI, AppKey (gitignored) |
 | `sensor` | `sensor.h` / `sensor.cpp` | ADC fast-oversample (512 reads), plateau (top-decile) clarity %, min/max, vbat |
-| `lorawan` | `lorawan.h` / `lorawan.cpp` | MCCI LMIC, OTAA, RTC session resume, uplink queue, event handler |
+| `lorawan` | `lorawan.h` / `lorawan.cpp` | MCCI LMIC, OTAA, RTC session resume, DeviceTimeReq clock sync, uplink queue, event handler |
 | `display` | `display.h` / `display.cpp` | SSD1306 status screen |
 | `power` | `power.h` / `power.cpp` | GPIO idle, timer wakeup, deep sleep |
 
@@ -70,6 +72,11 @@ behaviour was characterised.
 
 - `lorawan::poll()` must run while waiting for join or TX complete
 - `onEvent()` in `lorawan.cpp` handles `EV_JOINED`, `EV_TXCOMPLETE`, etc.
+- **Network time:** `LMIC_requestNetworkTime()` piggybacks `DeviceTimeReq` onto the
+  next uplink. `LMIC_getNetworkTimeReference()` yields GPS-epoch time, which the
+  firmware converts to UTC seconds and persists in RTC memory across deep sleep.
+  If time is unknown (first boot / after reset), production mode allows one
+  bootstrap uplink so the node can learn the clock.
 - Pin map uses SX1276 DIO0=26, **DIO1=33**, DIO2=32 per TTGO V2.1.6 schematic.
   GPIO33 is therefore reserved for the radio — the turbidity ADC lives on GPIO34
   (do not move it back to 33).

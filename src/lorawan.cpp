@@ -20,8 +20,14 @@ namespace {
 volatile bool g_joined = false;
 volatile bool g_joinFailed = false;
 volatile bool g_txComplete = false;
+volatile bool g_timeRequestDone = false;
+volatile bool g_timeRequestSuccess = false;
+volatile bool g_timeRequestPending = false;
 
 static const uint8_t kMaxPayload = MAX_FRAME_LEN;
+static const uint32_t kSessionMagic = 0x54550101;   // 'TU' + version
+static const uint32_t kClockMagic   = 0x5455494D;   // 'TUIM'
+static const uint32_t kGpsToUnixSeconds = 315964800UL;
 
 // Persisted LoRaWAN session. RTC_DATA_ATTR survives deep sleep (but not a power
 // cycle / reset), which is exactly the lifetime we want for OTAA resume.
@@ -34,14 +40,62 @@ struct LoraSession {
     uint32_t seqnoUp;
 };
 
-static const uint32_t kSessionMagic = 0x54550101;  // 'TU' + version
 RTC_DATA_ATTR static LoraSession g_rtcSession;
+
+// Persisted wall-clock estimate. We store UTC-at-next-boot so we can cheaply
+// advance time across deep sleep without keeping a continuously running RTC.
+struct NetworkClock {
+    uint32_t magic;
+    uint32_t unixAtBoot;
+    uint32_t syncedAtUnix;
+};
+
+RTC_DATA_ATTR static NetworkClock g_rtcClock;
+static uint32_t g_bootUnix = 0;
+static uint32_t g_lastSyncedUnix = 0;
 
 // Apply the radio settings we want for every session (fresh or resumed).
 void applyRadioSettings() {
     LMIC_setAdrMode(0);
     LMIC_setLinkCheckMode(0);
     LMIC_setDrTxpow(DR_SF9, LORA_TX_POWER_DBM);
+}
+
+static bool restoreClockFromRtc() {
+    if (g_rtcClock.magic != kClockMagic || g_rtcClock.unixAtBoot == 0) {
+        g_bootUnix = 0;
+        g_lastSyncedUnix = 0;
+        return false;
+    }
+    g_bootUnix = g_rtcClock.unixAtBoot;
+    g_lastSyncedUnix = g_rtcClock.syncedAtUnix;
+    return true;
+}
+
+static void updateClockFromNetwork() {
+    lmic_time_reference_t ref;
+    if (!LMIC_getNetworkTimeReference(&ref)) {
+        return;
+    }
+
+    const uint32_t nowUnix =
+        static_cast<uint32_t>(ref.tNetwork) + kGpsToUnixSeconds;
+    const uint32_t elapsedSinceRef = osticks2ms(os_getTime() - ref.tLocal) / 1000UL;
+    g_bootUnix = nowUnix + elapsedSinceRef - millis() / 1000UL;
+    g_lastSyncedUnix = nowUnix + elapsedSinceRef;
+
+    Serial.printf("[time] synced UTC %lu\n", (unsigned long)g_lastSyncedUnix);
+}
+
+static void onNetworkTime(void*, int flagSuccess) {
+    g_timeRequestDone = true;
+    g_timeRequestSuccess = (flagSuccess != 0);
+    g_timeRequestPending = false;
+    if (g_timeRequestSuccess) {
+        updateClockFromNetwork();
+    } else {
+        Serial.println(F("[time] network time request failed"));
+    }
 }
 }  // namespace
 
@@ -65,6 +119,7 @@ void onEvent(ev_t ev) {
             break;
         case EV_TXCOMPLETE:
             g_txComplete = true;
+            g_timeRequestPending = false;
             Serial.println(F("[lorawan] TX complete"));
             break;
         case EV_RXCOMPLETE:
@@ -113,6 +168,10 @@ void begin() {
     g_joined = false;
     g_joinFailed = false;
     g_txComplete = false;
+    g_timeRequestDone = false;
+    g_timeRequestSuccess = false;
+    g_timeRequestPending = false;
+    restoreClockFromRtc();
 }
 
 bool tryResume() {
@@ -161,6 +220,45 @@ void poll() { os_runloop_once(); }
 bool isJoined() { return g_joined; }
 
 bool isJoining() { return !g_joined && !g_joinFailed; }
+
+bool requestNetworkTime() {
+    if (g_timeRequestPending) {
+        return false;
+    }
+    g_timeRequestDone = false;
+    g_timeRequestSuccess = false;
+    LMIC_requestNetworkTime(onNetworkTime, nullptr);
+    g_timeRequestPending = true;
+    return true;
+}
+
+bool hasNetworkTime() { return g_bootUnix != 0; }
+
+uint32_t currentUnixTime() {
+    if (g_bootUnix == 0) {
+        return 0;
+    }
+    return g_bootUnix + millis() / 1000UL;
+}
+
+bool shouldResyncNetworkTime() {
+    if (!hasNetworkTime()) {
+        return true;
+    }
+    return (currentUnixTime() - g_lastSyncedUnix) >=
+           (uint32_t)NETWORK_TIME_RESYNC_HOURS * 3600UL;
+}
+
+void saveNetworkTimeForSleep() {
+    if (!hasNetworkTime()) {
+        g_rtcClock.magic = 0;
+        return;
+    }
+
+    g_rtcClock.magic = kClockMagic;
+    g_rtcClock.unixAtBoot = currentUnixTime() + static_cast<uint32_t>(SLEEP_MINUTES * 60ULL);
+    g_rtcClock.syncedAtUnix = g_lastSyncedUnix;
+}
 
 bool queueReading(const TurbidityReading& reading, float batteryVoltage) {
     if (!g_joined) {

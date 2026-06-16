@@ -14,3 +14,7 @@
 
 // Trim unused EU868 channels to save flash (TTN sub-band 1–5 covers typical gateways).
 #define LMIC_ENABLE_arbitrary_clock_error 1
+
+// Enable LoRaWAN DeviceTimeReq/Ans so the node can learn wall-clock time from
+// the network and persist it across deep sleep without extra RTC hardware.
+#define LMIC_ENABLE_DeviceTimeReq 1

@@ -13,17 +13,32 @@
 #define TEST_MODE 0
 #endif
 
+// Set by -D ADC_DIAG=1 (see env:ttgo-lora32-v21-adcdiag). Radio-free ADC noise
+// isolation build; takes priority over TEST_MODE in main.cpp.
+#ifndef ADC_DIAG
+#define ADC_DIAG 0
+#endif
+
 // --- Device identity --------------------------------------------------------
 // Short, unique-ish ID included in every LoRa payload so a base station can
 // tell multiple buoys apart. Bump this per physical unit.
 #define DEVICE_ID "CORK-TURB-01"
 
 // --- Turbidity sensor (analog) ---------------------------------------------
-// Signal wired to GPIO33 (ADC1_CH5). ADC1 is mandatory: ADC2 is unusable while
-// the radio/Wi-Fi is active, so it must never be used here.
-static const uint8_t  PIN_TURBIDITY_ADC = 33;
-static const uint8_t  TURBIDITY_SAMPLES = 10;     // rapid samples to average
-static const uint16_t TURBIDITY_SAMPLE_DELAY_MS = 5;
+// Signal wired to GPIO34 (ADC1_CH6, input-only). ADC1 is mandatory: ADC2 is
+// unusable while the radio/Wi-Fi is active, so it must never be used here.
+// WARNING: do NOT move this to GPIO33 — the LMIC board pinmap uses GPIO33 for
+// the SX1276 DIO1 line, so the radio and ADC would fight over the same pin.
+static const uint8_t  PIN_TURBIDITY_ADC = 34;
+// The probe's OUT line is a pulsed/AC waveform (the module modulates its IR LED),
+// NOT a steady DC level — confirmed with env:ttgo-lora32-v21-adcdiag. Sampling a
+// handful of widely-spaced points aliases that waveform and gives wildly unstable
+// readings. Instead we oversample fast (no inter-sample delay) to capture many
+// full periods, then take the LED-on PLATEAU (mean of the top decile), which is
+// the part that actually tracks water clarity. Plateau CV measured ~2.6% vs ~80%
+// for the median of the same data.
+static const uint16_t TURBIDITY_OVERSAMPLE_N = 512;  // ~55 ms @ ~9.3 kHz
+static const uint8_t  TURBIDITY_PLATEAU_PCT  = 90;   // average samples above this percentile
 
 // --- Battery voltage sense --------------------------------------------------
 // On the V2.1.6 board VBAT is fed through a 2:1 divider into GPIO35 (ADC1_CH7).

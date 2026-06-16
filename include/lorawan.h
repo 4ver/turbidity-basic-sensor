@@ -1,11 +1,24 @@
 #pragma once
 
 #include <Arduino.h>
+#include "config.h"
 #include "sensor.h"
 
 namespace lorawan {
-// Init LMIC, configure EU868, start OTAA join.
+// Init LMIC + radio and apply EU868 settings. Does NOT start a join — call
+// tryResume()/startJoin() afterwards so the caller controls the join policy.
 void begin();
+
+// Restore a LoRaWAN session saved in RTC memory before the last deep sleep.
+// Returns true if a valid session was resumed (skip the OTAA join entirely).
+bool tryResume();
+
+// Start a fresh OTAA join. Use only when tryResume() returned false.
+void startJoin();
+
+// Snapshot the live session keys + uplink frame counter into RTC memory so the
+// next wake can resume without re-joining. Call before sleep().
+void saveSession();
 
 // Must be called frequently (setup wait loops and loop()) to drive the LMIC state machine.
 void poll();

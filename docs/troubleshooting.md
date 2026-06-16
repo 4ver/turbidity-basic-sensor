@@ -83,7 +83,7 @@ Occurs after stub connects, when switching to 921600 baud.
 
 **Symptom:** `raw=0 avg=0 clarity=0%` with no sensor wired.
 
-**Expected.** GPIO33 floats without a connected sensor. Jumper to 3V3 or GND to verify ADC path before attaching the probe.
+**Expected.** GPIO34 floats without a connected sensor. Jumper to 3V3 or GND to verify ADC path before attaching the probe.
 
 ---
 

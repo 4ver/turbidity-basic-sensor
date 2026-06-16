@@ -22,7 +22,7 @@ Defined in `include/config.h` and confirmed against PlatformIO variant `ttgo-lor
 
 | Signal | GPIO | Notes |
 |--------|------|-------|
-| OUT | **33** | ADC1 only. Also labeled `LORA_D1` on schematic — safe for analog input when LoRa uses DIO0. |
+| OUT | **34** | ADC1 only (input-only pin). |
 | VCC | 3V3 | **Not 5V** |
 | GND | GND | |
 
@@ -63,17 +63,19 @@ The generic analog turbidity probe uses **inverted output**:
 | Mid range | Moderate turbidity |
 | ~0 | Heavy turbidity / opaque |
 
-Firmware converts averaged ADC to **clarity %** = `(average / 4095) × 100`.
+The probe OUT line is a *pulsed* waveform, not steady DC. Firmware fast-oversamples
+it and converts the LED-on **plateau** (top-decile mean) to **clarity %** =
+`(plateau / 4095) × 100`. See [firmware-architecture.md](firmware-architecture.md#sensing-why-plateau-not-mean).
 
 ## Bench testing without sensor
 
-With nothing wired to GPIO33, the pin floats and readings are noise (often ~0). To verify ADC wiring before the sensor arrives:
+With nothing wired to GPIO34, the pin floats and readings are noise (often ~0). To verify ADC wiring before the sensor arrives:
 
-- Jumper GPIO33 → **3V3** → expect ~4095 / ~100% clarity
-- Jumper GPIO33 → **GND** → expect ~0 / ~0% clarity
+- Jumper GPIO34 → **3V3** → expect ~4095 / ~100% clarity
+- Jumper GPIO34 → **GND** → expect ~0 / ~0% clarity
 
 ## Power budget notes
 
 - Duty cycle: wake → measure → TX → 2 s OLED → deep sleep **15 minutes**
-- Turbidity sensor is powered from the always-on 3V3 rail; GPIO33 is set to `INPUT` before sleep to avoid sinking current through the ADC input
+- Turbidity sensor is powered from the always-on 3V3 rail; GPIO34 is set to `INPUT` before sleep to avoid sinking current through the ADC input
 - LoRa radio and OLED are explicitly powered down before deep sleep

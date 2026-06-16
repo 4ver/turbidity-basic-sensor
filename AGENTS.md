@@ -36,9 +36,12 @@ docs/lorawan-setup.md       # TTN registration + webhook integration
 
 1. **GPIO16 / OLED reset** — Do **not** use GPIO16 on TTGO V2.1.6. See [docs/troubleshooting.md](docs/troubleshooting.md#gpio16-oled-reset-boot-loop).
 
-2. **ADC1 only for turbidity** — Sensor on GPIO33 (ADC1). Never ADC2 while radio active.
+2. **ADC1 only for turbidity** — Sensor on GPIO34 (ADC1). Never ADC2 while radio active.
 
-3. **Inverted sensor logic** — High ADC = clear water. `clarityPct = (avg / 4095) * 100`.
+3. **Inverted sensor logic** — High ADC = clear water. The probe OUT line is a
+   *pulsed* waveform, so `sensor::read()` fast-oversamples and uses the LED-on
+   **plateau** (top-decile mean): `clarityPct = (plateau / 4095) * 100`. Do not
+   revert to point/spaced sampling — it aliases the waveform.
 
 4. **Deep sleep = full reboot** — Production cycle lives in `setup()`. Test mode uses `loop()`.
 
@@ -49,6 +52,7 @@ docs/lorawan-setup.md       # TTN registration + webhook integration
 ```bash
 pio run -t upload                              # production (deep sleep)
 pio run -e ttgo-lora32-v21-test -t upload      # bench (continuous uplinks)
+pio run -e ttgo-lora32-v21-adcdiag -t upload   # ADC noise diagnostic (radio off)
 pio device monitor
 ```
 
@@ -78,6 +82,7 @@ TTN can forward this to webhook.site via an HTTP integration (documented in `doc
 | TTN OTAA keys | `include/secrets.h` |
 | Sleep interval | `SLEEP_MINUTES` in `config.h` |
 | Test report interval | `TEST_REPORT_INTERVAL_MS` in `config.h` |
+| Turbidity sampling | `TURBIDITY_OVERSAMPLE_N`, `TURBIDITY_PLATEAU_PCT` in `config.h` |
 | TX power / data rate | `LORA_TX_POWER_DBM`, `LMIC_setDrTxpow` in `lorawan.cpp` |
 | Device ID | `DEVICE_ID` in `config.h` |
 
@@ -94,5 +99,5 @@ TTN can forward this to webhook.site via an HTTP integration (documented in `doc
 
 ## Out of scope (V1)
 
-- Session persistence across deep sleep (re-joins each wake for now)
+- Session persistence across power loss/reset (RTC resume survives deep sleep only; a reset re-joins)
 - OTA updates, SD card logging, Wi-Fi on-device

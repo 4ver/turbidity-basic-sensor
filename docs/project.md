@@ -14,14 +14,14 @@ V1 proof-of-concept firmware for a battery-powered turbidity node intended for *
 
 - **Board:** LILYGO TTGO LoRa32 V2.1_1.6 — see [hardware.md](hardware.md)
 - **Power:** 3.7 V 18650 + onboard BMS; 1 W solar panel on the LILYGO charge circuit
-- **Sensor:** Generic analog turbidity probe on **GPIO33** (3V3/GND, inverted logic)
+- **Sensor:** Generic analog turbidity probe on **GPIO34** (3V3/GND, inverted logic)
 
 ## V1 behaviour
 
 Each wake cycle (production):
 
 1. OTAA join (re-joins each wake for now)
-2. Sample turbidity — 10 rapid ADC readings, averaged
+2. Sample turbidity — fast-oversample the pulsed probe (512 reads), report the LED-on plateau
 3. Read battery voltage (GPIO35 divider)
 4. LoRaWAN uplink — CSV on FPort 1: `device_id,avg_adc,clarity_pct,battery_v`
 5. OLED status ~2 s
